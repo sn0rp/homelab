@@ -283,21 +283,52 @@
     mode: '0700'
     content: |
       #!/bin/bash
+      # OpenClaw state backup to NAS. SQLite files are copied with sqlite3 .backup (consistent while the gateway runs).
+      # DRY_RUN=1 builds and verifies the archive locally, then removes it without touching the NAS.
       set -euo pipefail
       MOUNT=/mnt/nas-backups
       BACKUP_DIR=$MOUNT/openclaw-backups
       DATE=$(date +%Y%m%d)
-      ARCHIVE=/tmp/openclaw-backup-$DATE.tgz
+      SRC=/root/.openclaw
+      DRY_RUN=$(printenv DRY_RUN || true)
+      WORK=$(mktemp -d /var/tmp/openclaw-backup.XXXXXX)
+      ARCHIVE=$WORK/openclaw-backup-$DATE.tgz
+      exec >> /var/log/openclaw-backup.log 2>&1
+      log() { echo "$(date "+%F %T") $*"; }
+      cleanup() { rm -rf "$WORK"; umount "$MOUNT" 2>/dev/null || true; }
+      trap cleanup EXIT
+      log "backup start dry_run=$DRY_RUN"
+
+      mkdir -p "$WORK/stage/.openclaw"
+      rc=0
+      ionice -c3 nice -n 19 rsync -a --include="._*" --exclude="*.sqlite" --exclude="*.sqlite-wal" --exclude="*.sqlite-shm" --exclude="*.sqlite-journal" --exclude="*memory-reindex*" "$SRC/" "$WORK/stage/.openclaw/" || rc=$?
+      if [ "$rc" -ne 0 ] && [ "$rc" -ne 24 ]; then log "ERROR rsync rc=$rc"; exit 1; fi
+
+      NDB=0
+      while IFS= read -r -d "" f; do
+        rel=$(realpath --relative-to="$SRC" "$f")
+        mkdir -p "$WORK/stage/.openclaw/$(dirname "$rel")"
+        sqlite3 "$f" ".timeout 30000" ".backup '$WORK/stage/.openclaw/$rel'"
+        ok=$(sqlite3 "$WORK/stage/.openclaw/$rel" "PRAGMA quick_check;")
+        if [ "$ok" != "ok" ]; then log "ERROR quick_check failed for $rel"; exit 1; fi
+        NDB=$((NDB+1))
+      done < <(find "$SRC" -type f -name "*.sqlite" -not -name "._*" -not -name "*memory-reindex*" -print0)
+
+      ionice -c3 nice -n 19 tar -czf "$ARCHIVE" -C "$WORK/stage" .openclaw
+      gzip -t "$ARCHIVE"
+      SIZE=$(stat -c %s "$ARCHIVE")
+      if [ "$SIZE" -lt 100000000 ]; then log "ERROR archive too small: $SIZE"; exit 1; fi
+      log "archive built: $SIZE bytes, $NDB sqlite databases via .backup"
+      if [ "$DRY_RUN" = "1" ]; then log "dry run ok, NAS untouched"; exit 0; fi
 
       mkdir -p "$MOUNT"
       mount -t cifs //{{ nas_ip }}/{{ nas_smb_share }} "$MOUNT" \
         -o credentials=/root/.nas-smb-credentials,vers=3.0,uid=0,gid=0,soft
-      trap "umount '$MOUNT' 2>/dev/null || true" EXIT
-
       mkdir -p "$BACKUP_DIR"
-      tar -czf "$ARCHIVE" -C /root .openclaw
       mv "$ARCHIVE" "$BACKUP_DIR/"
+      if [ "$(stat -c %s "$BACKUP_DIR/openclaw-backup-$DATE.tgz")" != "$SIZE" ]; then log "ERROR size mismatch on NAS"; exit 1; fi
       find "$BACKUP_DIR" -name "openclaw-backup-*.tgz" -mtime +7 -delete
+      log "backup ok: openclaw-backup-$DATE.tgz"
 
 - name: Remove old Proxmox-based backup cron
   cron:
