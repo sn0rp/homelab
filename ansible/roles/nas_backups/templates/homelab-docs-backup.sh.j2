@@ -8,7 +8,7 @@ DATE=$(date +%Y%m%d)
 WORK=$(mktemp -d /var/tmp/homelab-docs-backup.XXXXXX)
 ARCHIVE=$WORK/homelab-docs-$DATE.tgz
 exec >> /var/log/homelab-docs-backup.log 2>&1
-log() { echo "$(date "+%F %T") $*"; }
+log() { echo "$(date "+%F %T") $*"; logger -t homelab-docs-backup -- "$*" || true; }  # also to the journal so Loki can alert
 cleanup() { rm -rf "$WORK"; umount "$MOUNT" 2>/dev/null || true; }
 trap cleanup EXIT
 trap 'log "ERROR docs backup failed (line $LINENO)"' ERR

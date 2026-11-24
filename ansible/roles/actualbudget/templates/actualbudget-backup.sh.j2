@@ -11,7 +11,7 @@ DATE=$(date +%Y%m%d)
 WORK=$(mktemp -d /var/tmp/actualbudget-backup.XXXXXX)
 ARCHIVE=$OUT/actualbudget-backup-$DATE.tgz
 exec >> /var/log/actualbudget-backup.log 2>&1
-log() { echo "$(date "+%F %T") $*"; }
+log() { echo "$(date "+%F %T") $*"; logger -t actualbudget-backup -- "$*" || true; }  # also to the journal so Loki can alert
 trap 'rm -rf "$WORK"' EXIT
 trap 'log "ERROR backup failed (line $LINENO)"' ERR
 log "backup start"

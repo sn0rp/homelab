@@ -7,7 +7,7 @@ MOUNT=/mnt/nas-backups-actualbudget
 DEST=$MOUNT/actualbudget-backups
 WORK=$(mktemp -d /var/tmp/actualbudget-pull.XXXXXX)
 exec >> /var/log/actualbudget-backup-pull.log 2>&1
-log() { echo "$(date "+%F %T") $*"; }
+log() { echo "$(date "+%F %T") $*"; logger -t actualbudget-backup-pull -- "$*" || true; }  # also to the journal so Loki can alert
 cleanup() { rm -rf "$WORK"; umount "$MOUNT" 2>/dev/null || true; }
 trap cleanup EXIT
 trap 'log "ERROR pull failed (line $LINENO)"' ERR

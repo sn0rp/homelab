@@ -145,3 +145,63 @@ groups:
         annotations:
           summary: "OOM kill on {{ '{{' }} $labels.host {{ '}}' }}"
           description: "The kernel OOM killer reaped a process on {{ '{{' }} $labels.host {{ '}}' }}. Something over-committed memory - check which service died and its limits."
+
+  # -------------------------------------------------------------------------
+  # Backup jobs (Actual Budget snapshot + NAS pull, homelab docs to NAS)
+  # -------------------------------------------------------------------------
+  # The scripts log via logger -t <name>, so lines reach the journal with a
+  # syslog_identifier label. Success lines contain "ok:", failures contain "ERROR".
+  # NOTE: the *Missing rules need one successful nightly run in Loki before they
+  # are deployed, otherwise they fire on day one. Windows are 26h (daily + slack).
+  - name: logs_backups
+    rules:
+      - alert: BackupJobError
+        expr: |
+          sum by (host, syslog_identifier) (
+            count_over_time(
+              {job="systemd-journal", syslog_identifier=~"actualbudget-backup|actualbudget-backup-pull|homelab-docs-backup"}
+              |~ "ERROR"
+              != "query"
+              [10m]
+            )
+          ) > 0
+        for: 1m
+        labels:
+          severity: critical
+          outage_class: logs
+        annotations:
+          summary: "Backup job error on {{ '{{' }} $labels.host {{ '}}' }}: {{ '{{' }} $labels.syslog_identifier {{ '}}' }}"
+          description: "{{ '{{' }} $labels.syslog_identifier {{ '}}' }} logged an ERROR on {{ '{{' }} $labels.host {{ '}}' }}. See its log under /var/log (actualbudget-backup.log, actualbudget-backup-pull.log or homelab-docs-backup.log)."
+
+      - alert: ActualBudgetBackupMissing
+        expr: |
+          absent_over_time({job="systemd-journal", syslog_identifier="actualbudget-backup"} |~ "backup ok:" != "query" [26h])
+        for: 5m
+        labels:
+          severity: critical
+          outage_class: logs
+        annotations:
+          summary: "No successful Actual Budget snapshot in 26h"
+          description: "actualbudget-backup (CT 104, 02:30 daily) has not logged success in 26h. Check cron and /var/log/actualbudget-backup.log on the LXC."
+
+      - alert: ActualBudgetNasPullMissing
+        expr: |
+          absent_over_time({job="systemd-journal", syslog_identifier="actualbudget-backup-pull"} |~ "pull ok:" != "query" [26h])
+        for: 5m
+        labels:
+          severity: critical
+          outage_class: logs
+        annotations:
+          summary: "No successful Actual Budget NAS pull in 26h"
+          description: "actualbudget-backup-pull (openclaw box, 03:30 daily) has not logged success in 26h. Check cron, NAS reachability and /var/log/actualbudget-backup-pull.log."
+
+      - alert: HomelabDocsBackupMissing
+        expr: |
+          absent_over_time({job="systemd-journal", syslog_identifier="homelab-docs-backup"} |~ "docs backup ok:" != "query" [26h])
+        for: 5m
+        labels:
+          severity: warning
+          outage_class: logs
+        annotations:
+          summary: "No successful homelab docs backup in 26h"
+          description: "homelab-docs-backup (openclaw box, 03:45 daily) has not logged success in 26h. Check cron, NAS reachability and /var/log/homelab-docs-backup.log."
