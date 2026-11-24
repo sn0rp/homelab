@@ -1,0 +1,31 @@
+#!/bin/bash
+# Pull the newest Actual Budget backup from its LXC and store it on the NAS (managed by Ansible: roles/nas_backups).
+set -euo pipefail
+HOST={{ actualbudget_ip }}
+REMOTE_DIR={{ actualbudget_backup_dir }}
+MOUNT=/mnt/nas-backups-actualbudget
+DEST=$MOUNT/actualbudget-backups
+WORK=$(mktemp -d /var/tmp/actualbudget-pull.XXXXXX)
+exec >> /var/log/actualbudget-backup-pull.log 2>&1
+log() { echo "$(date "+%F %T") $*"; }
+cleanup() { rm -rf "$WORK"; umount "$MOUNT" 2>/dev/null || true; }
+trap cleanup EXIT
+trap 'log "ERROR pull failed (line $LINENO)"' ERR
+log "pull start"
+SSH="ssh -o BatchMode=yes -o ConnectTimeout=10"
+NAME=$($SSH root@$HOST "ls -1t $REMOTE_DIR/actualbudget-backup-*.tgz | head -1" | xargs -n1 basename)
+[ -n "$NAME" ] || { log "ERROR no remote backup found"; exit 1; }
+AGE=$($SSH root@$HOST "echo \$(( \$(date +%s) - \$(stat -c %Y $REMOTE_DIR/$NAME) ))")
+if [ "$AGE" -gt 93600 ]; then log "ERROR newest remote backup $NAME is $AGE s old (>26h)"; exit 1; fi
+scp -q -o BatchMode=yes root@$HOST:$REMOTE_DIR/$NAME "$WORK/$NAME"
+gzip -t "$WORK/$NAME"
+SIZE=$(stat -c %s "$WORK/$NAME")
+[ "$SIZE" -ge 10000 ] || { log "ERROR archive too small: $SIZE"; exit 1; }
+
+mkdir -p "$MOUNT"
+mount -t cifs //{{ nas_ip }}/{{ nas_smb_share }} "$MOUNT" -o credentials=/root/.nas-smb-credentials,vers=3.0,uid=0,gid=0,soft
+mkdir -p "$DEST"
+cp "$WORK/$NAME" "$DEST/$NAME"
+[ "$(stat -c %s "$DEST/$NAME")" = "$SIZE" ] || { log "ERROR size mismatch on NAS"; exit 1; }
+find "$DEST" -name "actualbudget-backup-*.tgz" -mtime +{{ actualbudget_backup_retention_days }} -delete
+log "pull ok: $NAME $SIZE bytes -> NAS"

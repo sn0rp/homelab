@@ -116,3 +116,26 @@
     name: nginx
     enabled: yes
     state: started
+
+# Local consistent backup. The OpenClaw box pulls the newest archive to the NAS (roles/nas_backups).
+- name: Install sqlite3 (needed for consistent .backup copies)
+  apt:
+    name: sqlite3
+    state: present
+  tags: backup
+
+- name: Install Actual Budget backup script
+  template:
+    src: actualbudget-backup.sh.j2
+    dest: /usr/local/bin/actualbudget-backup.sh
+    mode: '0700'
+  tags: backup
+
+- name: Cron - nightly Actual Budget backup
+  cron:
+    name: "Actual Budget local backup"
+    minute: "30"
+    hour: "2"
+    job: /usr/local/bin/actualbudget-backup.sh
+    user: root
+  tags: backup

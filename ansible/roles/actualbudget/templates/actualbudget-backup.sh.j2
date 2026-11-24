@@ -1,0 +1,43 @@
+#!/bin/bash
+# Actual Budget local backup (managed by Ansible: roles/actualbudget).
+# SQLite files are copied with sqlite3 .backup (consistent while Actual runs), verified,
+# tarred into {{ actualbudget_backup_dir }}. The OpenClaw box pulls the newest archive to the NAS
+# (roles/nas_backups), so this LXC holds no NAS credentials.
+# Restore: stop actualbudget, extract over {{ actualbudget_data_dir }}, start actualbudget.
+set -euo pipefail
+DATA={{ actualbudget_data_dir }}
+OUT={{ actualbudget_backup_dir }}
+DATE=$(date +%Y%m%d)
+WORK=$(mktemp -d /var/tmp/actualbudget-backup.XXXXXX)
+ARCHIVE=$OUT/actualbudget-backup-$DATE.tgz
+exec >> /var/log/actualbudget-backup.log 2>&1
+log() { echo "$(date "+%F %T") $*"; }
+trap 'rm -rf "$WORK"' EXIT
+trap 'log "ERROR backup failed (line $LINENO)"' ERR
+log "backup start"
+mkdir -p "$OUT" "$WORK/stage/actualbudget-data"
+S=$WORK/stage/actualbudget-data
+
+# Non-sqlite state: config + blobs (budget snapshots), skipping the apps own bundled dirs.
+mkdir -p "$S/user-files" "$S/server-files"
+cp -a "$DATA/config.json" "$S/"
+find "$DATA/user-files" -maxdepth 1 -type f ! -name "*.sqlite*" -exec cp -a {} "$S/user-files/" \;
+
+NDB=0
+while IFS= read -r -d "" f; do
+  rel=${f#"$DATA"/}
+  mkdir -p "$S/$(dirname "$rel")"
+  sqlite3 "$f" ".timeout 30000" ".backup '$S/$rel'"
+  ok=$(sqlite3 "$S/$rel" "PRAGMA quick_check;")
+  if [ "$ok" != "ok" ]; then log "ERROR quick_check failed for $rel"; exit 1; fi
+  NDB=$((NDB+1))
+done < <(find "$DATA/user-files" "$DATA/server-files" -type f -name "*.sqlite" -print0)
+if [ "$NDB" -lt 2 ]; then log "ERROR expected >=2 sqlite databases, found $NDB"; exit 1; fi
+
+tar -czf "$ARCHIVE.tmp" -C "$WORK/stage" actualbudget-data
+gzip -t "$ARCHIVE.tmp"
+SIZE=$(stat -c %s "$ARCHIVE.tmp")
+if [ "$SIZE" -lt 10000 ]; then log "ERROR archive too small: $SIZE"; exit 1; fi
+mv "$ARCHIVE.tmp" "$ARCHIVE"
+find "$OUT" -name "actualbudget-backup-*.tgz" -mtime +{{ actualbudget_backup_retention_days }} -delete
+log "backup ok: $(basename "$ARCHIVE") $SIZE bytes, $NDB sqlite databases via .backup"

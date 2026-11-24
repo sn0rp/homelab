@@ -73,6 +73,8 @@
     # rather than accepting an inbound push, so the hypervisor stays out of it.
     - role: cert_pull
       tags: cert, cert_pull
+    - role: nas_backups
+      tags: backup, nas_backups
 
 # Authorize the OpenClaw box's own key on the rest of the fleet so the agent can
 # run ssh / ansible / terraform against these hosts. This is a dedicated

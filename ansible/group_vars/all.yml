@@ -149,3 +149,8 @@ technitium_forwarders:
 technitium_blocklist_urls:
   - https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts
   - https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/wildcard/multi-onlydomains.txt
+
+# Actual Budget backups (local on the LXC, pulled to the NAS by the OpenClaw box)
+actualbudget_data_dir: /opt/actualbudget-data
+actualbudget_backup_dir: /var/backups/actualbudget
+actualbudget_backup_retention_days: 7

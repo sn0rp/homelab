@@ -1,0 +1,36 @@
+---
+# Backups that ship to the NAS from the OpenClaw box (which already holds the SMB credentials
+# via the openclaw role). Separate mount points per job so they never trip over each other.
+- name: Check NAS credentials file exists (created by the openclaw role)
+  stat:
+    path: /root/.nas-smb-credentials
+  register: nas_creds
+  failed_when: not nas_creds.stat.exists
+
+- name: Install Actual Budget pull-to-NAS script
+  template:
+    src: actualbudget-backup-pull.sh.j2
+    dest: /usr/local/bin/actualbudget-backup-pull.sh
+    mode: '0700'
+
+- name: Install homelab docs backup script
+  template:
+    src: homelab-docs-backup.sh.j2
+    dest: /usr/local/bin/homelab-docs-backup.sh
+    mode: '0700'
+
+- name: Cron - pull Actual Budget backup to NAS
+  cron:
+    name: "Actual Budget backup to NAS"
+    minute: "30"
+    hour: "3"
+    job: /usr/local/bin/actualbudget-backup-pull.sh
+    user: root
+
+- name: Cron - homelab docs backup to NAS
+  cron:
+    name: "Homelab docs backup to NAS"
+    minute: "45"
+    hour: "3"
+    job: /usr/local/bin/homelab-docs-backup.sh
+    user: root
