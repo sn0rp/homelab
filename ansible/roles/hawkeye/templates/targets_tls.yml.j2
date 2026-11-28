@@ -1,0 +1,8 @@
+# Managed by Ansible (hawkeye role). TLS endpoints whose served cert expiry is probed.
+# Source of truth: cert_probe_targets in group_vars/all.yml.
+{% for t in cert_probe_targets %}
+- targets:
+    - "{{ t.host }}:{{ t.port }}"
+  labels:
+    service: "{{ t.name }}"
+{% endfor %}

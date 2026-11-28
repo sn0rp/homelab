@@ -36,6 +36,24 @@ scrape_configs:
       - target_label: __address__
         replacement: 127.0.0.1:9115
 
+  # TLS cert expiry: handshake with every HTTPS endpoint in cert_probe_targets and
+  # export probe_ssl_earliest_cert_expiry for the cert actually being served.
+  - job_name: blackbox_tls
+    metrics_path: /probe
+    scrape_interval: 5m
+    params:
+      module: [tcp_tls]
+    file_sd_configs:
+      - files:
+          - /etc/prometheus/targets/tls.yml
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: 127.0.0.1:9115
+
   # Hawkeye's own node_exporter (textfile collector) - serves the NAS disk
   # temps + ZFS pool health that the watchdog writes (Graphite lacks them).
   - job_name: node_hawkeye

@@ -60,8 +60,17 @@
     path: /etc/nginx/certs
     state: directory
 
-- name: Copy wildcard cert into the Actual Budget LXC
+# Bootstrap only: ongoing renewal is owned by proxmox cert-sync (actualbudget is an
+# lxc target in cert_distribution_targets). Push once if no cert exists yet, and never
+# overwrite a newer synced cert with a stale one.
+- name: Check for an existing cert in the Actual Budget LXC
+  stat:
+    path: /etc/nginx/certs/fullchain.pem
+  register: actual_cert
+
+- name: Bootstrap wildcard cert into the Actual Budget LXC (only if absent)
   command: "{{ item }}"
+  when: not actual_cert.stat.exists
   loop:
     - pct push {{ actualbudget_lxc_id }} /etc/pve/local/certs/fullchain.pem /etc/nginx/certs/fullchain.pem
     - pct push {{ actualbudget_lxc_id }} /etc/pve/local/certs/privkey.pem /etc/nginx/certs/privkey.pem

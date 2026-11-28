@@ -1,0 +1,44 @@
+# Managed by Ansible (hawkeye role).
+# TLS certificate expiry, measured on the cert each endpoint actually serves (see
+# the blackbox_tls job). Independent of how a cert is renewed, so a silently broken
+# renewal path (TrueNAS ACME, a one-shot push, cert-sync) is still caught.
+# Thresholds: warning at 14 days, critical at 3 days. Critical routes to Discord.
+{% raw %}
+groups:
+  - name: tls_certs
+    rules:
+      - alert: TLSCertExpiringSoon
+        expr: |
+          (probe_ssl_earliest_cert_expiry{job="blackbox_tls"} > 0)
+            and ((probe_ssl_earliest_cert_expiry{job="blackbox_tls"} - time()) < 14 * 86400)
+            and ((probe_ssl_earliest_cert_expiry{job="blackbox_tls"} - time()) >= 3 * 86400)
+        for: 15m
+        labels:
+          severity: warning
+          outage_class: tls
+        annotations:
+          summary: "TLS cert for {{ $labels.service }} expires in under 14 days"
+          description: "{{ $labels.instance }} serves a cert expiring in {{ $value | humanizeDuration }}. Check the renewal path for {{ $labels.service }}."
+
+      - alert: TLSCertExpiryCritical
+        expr: |
+          (probe_ssl_earliest_cert_expiry{job="blackbox_tls"} > 0)
+            and ((probe_ssl_earliest_cert_expiry{job="blackbox_tls"} - time()) < 3 * 86400)
+        for: 5m
+        labels:
+          severity: critical
+          outage_class: tls
+        annotations:
+          summary: "TLS cert for {{ $labels.service }} expires in under 3 days (or already expired)"
+          description: "{{ $labels.instance }} serves a cert with {{ $value | humanizeDuration }} left (negative means expired). Renew now."
+
+      - alert: TLSProbeFailing
+        expr: probe_success{job="blackbox_tls"} == 0
+        for: 30m
+        labels:
+          severity: warning
+          outage_class: tls
+        annotations:
+          summary: "TLS probe to {{ $labels.service }} is failing"
+          description: "Could not complete a TLS handshake with {{ $labels.instance }} for 30m, so its cert expiry is unmonitored."
+{% endraw %}

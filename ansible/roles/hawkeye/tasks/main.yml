@@ -130,6 +130,7 @@
     group: prometheus
     mode: "0644"
   notify: Restart blackbox_exporter
+  tags: [tls_expiry]
 
 - name: Deploy static probe targets (router LAN + public anchors)
   ansible.builtin.template:
@@ -139,6 +140,15 @@
     group: prometheus
     mode: "0644"
 
+- name: Deploy TLS probe targets (cert expiry)
+  ansible.builtin.template:
+    src: targets_tls.yml.j2
+    dest: /etc/prometheus/targets/tls.yml
+    owner: prometheus
+    group: prometheus
+    mode: "0644"
+  tags: [tls_expiry]
+
 - name: Deploy Prometheus config
   ansible.builtin.template:
     src: prometheus.yml.j2
@@ -147,6 +157,7 @@
     group: prometheus
     mode: "0644"
   notify: Reload prometheus
+  tags: [tls_expiry]
 
 - name: Deploy alert/classification rules
   ansible.builtin.template:
@@ -165,6 +176,16 @@
     group: prometheus
     mode: "0644"
   notify: Reload prometheus
+
+- name: Deploy TLS cert expiry alert rules
+  ansible.builtin.template:
+    src: cert_rules.yml.j2
+    dest: /etc/prometheus/rules/certs.yml
+    owner: prometheus
+    group: prometheus
+    mode: "0644"
+  notify: Reload prometheus
+  tags: [tls_expiry]
 
 - name: Deploy Alertmanager config (routes to Discord)
   ansible.builtin.template:
@@ -442,8 +463,17 @@
     path: /etc/nginx/certs
     state: directory
 
-- name: Copy wildcard cert to Hawkeye LXC (pushed from Proxmox host)
+# Bootstrap only: ongoing renewal is owned by proxmox cert-sync (hawkeye is an lxc
+# target in cert_distribution_targets). Push once if no cert exists yet so a freshly
+# rebuilt host can start nginx, and never overwrite a newer synced cert with a stale one.
+- name: Check for an existing cert on Hawkeye
+  ansible.builtin.stat:
+    path: /etc/nginx/certs/fullchain.pem
+  register: hawkeye_cert
+
+- name: Bootstrap wildcard cert on Hawkeye LXC (only if absent)
   ansible.builtin.command: "{{ item }}"
+  when: not hawkeye_cert.stat.exists
   loop:
     - pct push 103 /etc/pve/local/certs/fullchain.pem /etc/nginx/certs/fullchain.pem
     - pct push 103 /etc/pve/local/certs/privkey.pem /etc/nginx/certs/privkey.pem

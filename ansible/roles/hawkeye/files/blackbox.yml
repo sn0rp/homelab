@@ -17,6 +17,18 @@ modules:
     tcp:
       preferred_ip_protocol: ip4
 
+  # TLS handshake only - used by the cert-expiry probes (blackbox_tls job). We skip
+  # verification on purpose: an expired or mismatched cert must still hand back
+  # probe_ssl_earliest_cert_expiry so we can alert on it instead of just failing.
+  tcp_tls:
+    prober: tcp
+    timeout: 10s
+    tcp:
+      preferred_ip_protocol: ip4
+      tls: true
+      tls_config:
+        insecure_skip_verify: true
+
   # HTTPS DoH probe - confirms full application-layer internet (DNS + TLS).
   https_doh:
     prober: http

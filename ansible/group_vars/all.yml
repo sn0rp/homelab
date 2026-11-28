@@ -53,6 +53,7 @@ technitium_lxc_id: 100
 provisioning_lxc_id: 101
 searxng_lxc_id: 102
 actualbudget_lxc_id: 104
+hawkeye_lxc_id: 103
 
 openclaw_searxng_url: "http://searx.snorp.dev:8888"
 
@@ -103,10 +104,35 @@ cert_distribution_targets:
       fullchain: /etc/nginx/certs/fullchain.pem,
       privkey: /etc/nginx/certs/privkey.pem,
       reload: "systemctl reload nginx" }
+  - { name: "hawkeye", kind: lxc, lxc_id: "{{ hawkeye_lxc_id }}",
+      dir: /etc/nginx/certs,
+      fullchain: /etc/nginx/certs/fullchain.pem,
+      privkey: /etc/nginx/certs/privkey.pem,
+      reload: "systemctl reload nginx" }
+  - { name: "actualbudget", kind: lxc, lxc_id: "{{ actualbudget_lxc_id }}",
+      dir: /etc/nginx/certs,
+      fullchain: /etc/nginx/certs/fullchain.pem,
+      privkey: /etc/nginx/certs/privkey.pem,
+      reload: "systemctl reload nginx" }
   # NOTE: the OpenClaw box is intentionally NOT a push target here. It is the
   # agent host, so we keep the hypervisor out of it - instead it self-serves via
   # the cert_pull role (it SSHes the issuer and pulls its own cert). See the
   # "OpenClaw VM - self-service cert pull" play in site.yml.
+
+# --- TLS expiry detection (Hawkeye) ---------------------------------------------
+# Every HTTPS endpoint whose served cert we want watched. Hawkeye's blackbox
+# exporter handshakes with each and alerts when the cert it ACTUALLY serves is
+# <14d (warning) or <3d (critical) from expiry. This is deliberately independent
+# of how a cert is managed (our sync, TrueNAS ACME, a one-shot push), so a
+# silently broken renewal path is still caught. Add one line per new HTTPS name.
+cert_probe_targets:
+  - { name: proxmox,      host: "proxmox.{{ base_domain }}",    port: 8006 }
+  - { name: technitium,   host: "technitium.{{ base_domain }}", port: 53443 }
+  - { name: searxng,      host: "searx.{{ base_domain }}",      port: 443 }
+  - { name: openclaw,     host: "openclaw.{{ base_domain }}",   port: 443 }
+  - { name: nas,          host: "nas.{{ base_domain }}",        port: 443 }
+  - { name: hawkeye,      host: "hawkeye.{{ base_domain }}",    port: 443 }
+  - { name: actualbudget, host: "finance.{{ base_domain }}",    port: 443 }
 
 # --- cert_pull: hosts that pull their own cert from the issuer ----------------
 # For hosts that should not accept an inbound push (the agent box). They SSH the
