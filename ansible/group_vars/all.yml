@@ -81,6 +81,7 @@ cert_issuer_lxc_id: "{{ technitium_lxc_id }}"
 #   lxc   - pct push PEMs into an LXC (by id), then pct exec reload
 #   pfx   - pct push the PKCS12 bundle into an LXC, then pct exec reload
 #   ssh   - scp PEMs to a remote host (LAN or a future VPS), then ssh reload
+#   truenas - ssh to a TrueNAS box and import the cert via its middleware (see below)
 #
 # FUTURE VPS: when you stand one up for a personal site, give it HTTPS on this
 # same wildcard by adding one entry, e.g.:
@@ -114,6 +115,11 @@ cert_distribution_targets:
       fullchain: /etc/nginx/certs/fullchain.pem,
       privkey: /etc/nginx/certs/privkey.pem,
       reload: "systemctl reload nginx" }
+  # TrueNAS (nas): imports the wildcard and sets it as the web UI cert. Uses a dedicated
+  # 'certdeploy' user with ONLY the CERTIFICATE_WRITE + SYSTEM_GENERAL_WRITE roles. Its
+  # ssh key lives on proxmox at ssh_key (created by hand, not managed by ansible).
+  - { name: "nas", kind: truenas, host: "{{ nas_ip }}", ssh_user: certdeploy,
+      ssh_key: /root/.ssh/truenas_certdeploy }
   # NOTE: the OpenClaw box is intentionally NOT a push target here. It is the
   # agent host, so we keep the hypervisor out of it - instead it self-serves via
   # the cert_pull role (it SSHes the issuer and pulls its own cert). See the

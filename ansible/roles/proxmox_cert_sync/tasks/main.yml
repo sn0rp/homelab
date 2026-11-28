@@ -41,6 +41,14 @@
     group: root
   notify: Reload systemd
 
+- name: Install TrueNAS cert import script (run on the NAS over ssh by cert-sync)
+  copy:
+    src: truenas-cert-import.py
+    dest: /usr/local/sbin/truenas-cert-import.py
+    mode: "0640"
+    owner: root
+    group: root
+
 - name: Install cert-sync systemd service
   copy:
     dest: /etc/systemd/system/cert-sync.service

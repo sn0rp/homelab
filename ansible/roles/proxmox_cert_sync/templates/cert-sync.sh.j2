@@ -46,6 +46,7 @@ openssl pkcs12 -export -out "$PFX" -inkey "$PRIVKEY" -in "$FULLCHAIN" -passout p
 #   lxc    - pct push into an LXC (by id), then pct exec the reload
 #   ssh    - scp to a remote host (LAN LXC or a future VPS), then ssh the reload
 #   pfx    - pct push the PKCS12 bundle into an LXC, then pct exec the reload
+#   truenas- stage PEMs on a TrueNAS box and import them via the middleware client
 {% for t in cert_distribution_targets %}
 
 # ---- target: {{ t.name }} ({{ t.kind }}) ----
@@ -61,6 +62,13 @@ if pct exec {{ t.lxc_id }} -- mkdir -p "{{ t.dir }}" \
 {% elif t.kind == 'pfx' %}
 if pct push {{ t.lxc_id }} "$PFX" "{{ t.pfx }}" \
    && pct exec {{ t.lxc_id }} -- {{ t.reload }}; then log "{{ t.name }} ok"; else fail "{{ t.name }}"; fi
+{% elif t.kind == 'truenas' %}
+# TrueNAS: stage PEMs (umask 077) over ssh, then run the import script on the box.
+# Key is a dedicated one for the 'certdeploy' user; it is created by hand on proxmox.
+TN_SSH="-i {{ t.ssh_key }} -o IdentitiesOnly=yes $SSH_OPTS"
+if ssh $TN_SSH {{ t.ssh_user }}@{{ t.host }} 'umask 077; cat > /tmp/.wc_fullchain.pem' < "$FULLCHAIN" \
+   && ssh $TN_SSH {{ t.ssh_user }}@{{ t.host }} 'umask 077; cat > /tmp/.wc_privkey.pem' < "$PRIVKEY" \
+   && ssh $TN_SSH {{ t.ssh_user }}@{{ t.host }} 'python3 -' < /usr/local/sbin/truenas-cert-import.py; then log "{{ t.name }} ok"; else fail "{{ t.name }}"; fi
 {% elif t.kind == 'ssh' %}
 if ssh $SSH_OPTS {{ t.ssh_user | default('root') }}@{{ t.host }} "mkdir -p {{ t.dir }}" \
    && scp $SCP_OPTS "$FULLCHAIN" {{ t.ssh_user | default('root') }}@{{ t.host }}:"{{ t.fullchain }}" \
