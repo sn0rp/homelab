@@ -76,6 +76,20 @@
     - pct push {{ actualbudget_lxc_id }} /etc/pve/local/certs/privkey.pem /etc/nginx/certs/privkey.pem
   delegate_to: proxmox
 
+# Static assets served at https://finance.snorp.dev/media/ (added Nov 24 2026 by hand,
+# brought under IaC here so a rebuild reproduces it). Drop files in files/media/.
+- name: Create media directory
+  file:
+    path: /opt/actual-media
+    state: directory
+    mode: "0755"
+
+- name: Install media assets
+  copy:
+    src: media/
+    dest: /opt/actual-media/
+    mode: "0644"
+
 - name: Configure nginx reverse proxy for Actual Budget (HTTP -> HTTPS + proxy)
   copy:
     dest: /etc/nginx/sites-available/actualbudget
@@ -103,6 +117,10 @@
               proxy_set_header X-Real-IP $remote_addr;
               proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
               proxy_set_header X-Forwarded-Proto $scheme;
+          }
+
+          location /media/ {
+              alias /opt/actual-media/;
           }
       }
   notify: Reload nginx
