@@ -6,3 +6,6 @@ terraform/*.tfstate
 ansible/.vault_pass
 /.vault_pass
 docs/
+
+__pycache__/
+*.pyc
